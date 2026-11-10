@@ -14,7 +14,7 @@ class TiendaNubeProductTemplateInherit(models.Model):
         'ID Variante Tienda Nube',
         help="ID de la variante en Tienda Nube (product.product). Se sincroniza automáticamente con la variante única cuando no hay variantes activas.",
         compute='_compute_product_id_tn',
-        inverse='_set_product_id_tn',
+        inverse='_set_product_id_tn', search='_search_product_id_tn',
         copy=False,
     )
     envio_gratis_tn = fields.Boolean('Envio Gratis Tienda Nube', help="Indica si el producto tiene envio gratis en Tienda Nube")
@@ -22,27 +22,27 @@ class TiendaNubeProductTemplateInherit(models.Model):
     categoria_tn_ids = fields.Many2many('category.tn', string='Categorias Tienda Nube', help="Categorias de Tienda Nube")
     canonical_url = fields.Char('URL Publica', help="URL Publica del producto en Tienda Nube")
     #Campos de variables
-    stock_ilimitado_tn = fields.Boolean('Stock Ilimitado en Tienda Nube', help="Stock Ilimitado en Tienda Nube", compute='_compute_stock_ilimitado_tn', inverse='_set_stock_ilimitado_tn')
-    precio_promocional_tn = fields.Float('Precio Promocional Tienda Nube', help="Precio promocional de Tienda Nube", compute='_compute_precio_promocional_tn', inverse='_set_precio_promocional_tn')
+    stock_ilimitado_tn = fields.Boolean('Stock Ilimitado en Tienda Nube', help="Stock Ilimitado en Tienda Nube", compute='_compute_stock_ilimitado_tn', inverse='_set_stock_ilimitado_tn', search='_search_stock_ilimitado_tn')
+    precio_promocional_tn = fields.Float('Precio Promocional Tienda Nube', help="Precio promocional de Tienda Nube", compute='_compute_precio_promocional_tn', inverse='_set_precio_promocional_tn', search='_search_precio_promocional_tn')
     #Dimensiones TN
-    alto_tn = fields.Float('Alto en CM', help="Alto en Tienda Nube", compute='_compute_alto_tn', inverse='_set_alto_tn')
-    ancho_tn = fields.Float('Ancho en CM', help="Ancho en Tienda Nube", compute='_compute_ancho_tn', inverse='_set_ancho_tn')
-    profundidad_tn = fields.Float('Profundidad en CM', help="Profundidad en Tienda Nube", compute='_compute_profundidad_tn', inverse='_set_profundidad_tn')
-    peso_tn = fields.Float('Peso en Kg', help="Peso en Tienda Nube", compute='_compute_peso_tn', inverse='_set_peso_tn')
+    alto_tn = fields.Float('Alto en CM', help="Alto en Tienda Nube", compute='_compute_alto_tn', inverse='_set_alto_tn', search='_search_alto_tn')
+    ancho_tn = fields.Float('Ancho en CM', help="Ancho en Tienda Nube", compute='_compute_ancho_tn', inverse='_set_ancho_tn', search='_search_ancho_tn')
+    profundidad_tn = fields.Float('Profundidad en CM', help="Profundidad en Tienda Nube", compute='_compute_profundidad_tn', inverse='_set_profundidad_tn', search='_search_profundidad_tn')
+    peso_tn = fields.Float('Peso en Kg', help="Peso en Tienda Nube", compute='_compute_peso_tn', inverse='_set_peso_tn', search='_search_peso_tn')
     #Instagram y Google Shopping
-    mpn_tn = fields.Char('MPN', help="MPN (Número de pieza del fabricante) en Tienda Nube", compute='_compute_mpn_tn', inverse='_set_mpn_tn')
+    mpn_tn = fields.Char('MPN', help="MPN (Número de pieza del fabricante) en Tienda Nube", compute='_compute_mpn_tn', inverse='_set_mpn_tn', search='_search_mpn_tn')
     rango_edad_tn = fields.Selection([
         ('newborn', '0-3 Meses'),
         ('infant', '3-12 Meses'),
         ('toddler', '1-5 Años'),
         ('kids', '5-13 Años'),
         ('adult', 'Adulto'),
-    ], string='Rango de Edad', help="Rango de Edad en Tienda Nube", compute='_compute_rango_edad_tn', inverse='_set_rango_edad_tn')
+    ], string='Rango de Edad', help="Rango de Edad en Tienda Nube", compute='_compute_rango_edad_tn', inverse='_set_rango_edad_tn', search='_search_rango_edad_tn')
     sexo_tn = fields.Selection([
         ('unisex', 'Unisex'),
         ('male', 'Masculino'),
         ('female', 'Femenino'),
-    ], string='Sexo', help="Sexo en Tienda Nube", compute='_compute_sexo_tn', inverse='_set_sexo_tn')
+    ], string='Sexo', help="Sexo en Tienda Nube", compute='_compute_sexo_tn', inverse='_set_sexo_tn', search='_search_sexo_tn')
     contemplar_imagen_variantes_tn = fields.Boolean('Contemplar imagen de variantes en Tienda Nube', help="Indica si se debe contemplar la imagen de las variantes al crear el producto o actualizar imagenes en Tienda Nube", default=True)
     product_template_image_tn_ids = fields.One2many('product.image.tn', 'product_tmpl_tn_id', 'Imagenes de Tienda Nube', help="Imagenes del producto en Tienda Nube", copy=True)
     # stock_ilimitado_tn
@@ -213,6 +213,41 @@ class TiendaNubeProductTemplateInherit(models.Model):
             variant = template._get_single_variant()
             if variant:
                 variant.product_id_tn = template.product_id_tn
+
+    # Busqueda de los campos compute TN: se delega en las variantes (donde estan almacenados)
+    # para que se puedan usar en filtros / filtros avanzados de product.template
+    def _search_tn_variant_field(self, field_name, operator, value):
+        return [('product_variant_ids.' + field_name, operator, value)]
+
+    def _search_stock_ilimitado_tn(self, operator, value):
+        return self._search_tn_variant_field('stock_ilimitado_tn', operator, value)
+
+    def _search_precio_promocional_tn(self, operator, value):
+        return self._search_tn_variant_field('precio_promocional_tn', operator, value)
+
+    def _search_alto_tn(self, operator, value):
+        return self._search_tn_variant_field('alto_tn', operator, value)
+
+    def _search_ancho_tn(self, operator, value):
+        return self._search_tn_variant_field('ancho_tn', operator, value)
+
+    def _search_profundidad_tn(self, operator, value):
+        return self._search_tn_variant_field('profundidad_tn', operator, value)
+
+    def _search_peso_tn(self, operator, value):
+        return self._search_tn_variant_field('peso_tn', operator, value)
+
+    def _search_mpn_tn(self, operator, value):
+        return self._search_tn_variant_field('mpn_tn', operator, value)
+
+    def _search_rango_edad_tn(self, operator, value):
+        return self._search_tn_variant_field('rango_edad_tn', operator, value)
+
+    def _search_sexo_tn(self, operator, value):
+        return self._search_tn_variant_field('sexo_tn', operator, value)
+
+    def _search_product_id_tn(self, operator, value):
+        return self._search_tn_variant_field('product_id_tn', operator, value)
 
     def _get_single_variant(self):
         """Devuelve la variante única activa, o la archivada si solo hay una."""

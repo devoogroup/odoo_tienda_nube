@@ -5,6 +5,7 @@ from odoo.exceptions import ValidationError
 import requests
 import base64
 import random
+import time
 
 _logger = logging.getLogger(__name__)
 
@@ -365,7 +366,7 @@ class TiendaNubeResCompanyInherit(models.Model):
         
         return batches        
     
-    # Metodo de actualizacion de precio desde Odoo a TN    
+    # Metodo de actualizacion de precio desde Odoo a TN
     def update_product_price_tn(self, products):
         # Contar total de variantes
         total_variants = 0
@@ -375,9 +376,42 @@ class TiendaNubeResCompanyInherit(models.Model):
         # Si tiene 5 o menos variantes el total de productos, usar ruta individual (PUT)
         if total_variants <= 5:
             self._update_product_price_tn_individual(products)
+        elif self.update_product_tn_promotional_price:
+            # PATCH /products/stock-price NO acepta promotional_price, por lo que si hay que
+            # enviar el precio promocional se usa PATCH /products/{id}/variants (1 request por producto)
+            self._update_product_price_tn_per_product(products)
         else:
             # Si tiene más de 5, usar ruta batch (PATCH) para evitar un limit requests
             self._update_product_price_tn_batch(products)
+
+    def _tn_get_variant_price(self, variant):
+        """Precio de venta a enviar a TN segun lista de precios e impuestos configurados"""
+        price_tn = self.tn_pricelist_id._get_product_price(variant.product_tmpl_id, quantity=1)
+        if price_tn is None:
+            price_tn = variant.list_price
+        if self.tn_type_tax == 'not_included':
+            price_tn = variant.taxes_id.compute_all(price_tn)['total_included']
+        return price_tn
+
+    def _tn_get_variant_promotional_price(self, variant):
+        """Precio promocional a enviar a TN. Sin precio promocional (0) se envia null para quitar la promocion"""
+        return variant.precio_promocional_tn if variant.precio_promocional_tn > 0 else None
+
+    def _tn_request_with_retry(self, method, url, headers, json_data, max_retries=5):
+        """Request a TN que reintenta ante 429 (rate limit) respetando x-rate-limit-reset"""
+        response = None
+        for attempt in range(max_retries):
+            response = requests.request(method, url, headers=headers, json=json_data, timeout=60)
+            if response.status_code != 429:
+                return response
+            try:
+                # x-rate-limit-reset: milisegundos hasta que se vacia el bucket
+                wait = min(max(float(response.headers.get('x-rate-limit-reset', 0)) / 1000.0, 1.0), 30.0)
+            except (TypeError, ValueError):
+                wait = 2.0
+            _logger.warning("TN precios: 429 Too Many Requests, reintento %d/%d en %.1fs", attempt + 1, max_retries, wait)
+            time.sleep(wait)
+        return response
 
     def _update_product_price_tn_individual(self, products):
         """Actualiza precios usando PUT individual por variante (para ≤ 5 variantes)"""
@@ -387,19 +421,54 @@ class TiendaNubeResCompanyInherit(models.Model):
                 url = "https://api.tiendanube.com/v1/%s/products/%s/variants/%s" % (
                     self.tiendanube_id, product.id_tn, variant.product_id_tn)
 
-                price_tn = self.tn_pricelist_id._get_product_price(variant.product_tmpl_id, quantity=1)
-                if price_tn is None:
-                    price_tn = variant.list_price
-                if self.tn_type_tax == 'not_included':
-                    price_tn = variant.taxes_id.compute_all(price_tn)['total_included']
                 data = {
-                    "promotional_price": variant.precio_promocional_tn,
-                    "cost": variant.standard_price if variant.standard_price > 0 else None,
-                    "price": price_tn,
+                    "price": self._tn_get_variant_price(variant),
                 }
-                response = requests.put(url, headers=headers, json=data)
+                if variant.standard_price > 0:
+                    data["cost"] = variant.standard_price
+                if self.update_product_tn_promotional_price:
+                    data["promotional_price"] = self._tn_get_variant_promotional_price(variant)
+                response = self._tn_request_with_retry('PUT', url, headers, data)
                 if response.status_code != 200:
                     raise ValidationError('Error al actualizar precio de Tienda Nube: %s' % response.text)
+
+    def _update_product_price_tn_per_product(self, products):
+        """Actualiza precio y precio promocional con PATCH /products/{id}/variants (1 request por producto TN).
+        Varias plantillas de Odoo pueden compartir el mismo id_tn (una por variante de TN), por eso se agrupa.
+        Un producto con error se registra en tn.log y no aborta el resto."""
+        headers = self.get_headers_tn()
+        # id_tn -> (primera plantilla Odoo, lista de variantes a enviar)
+        grouped = {}
+        for product in products:
+            if not product.id_tn:
+                continue
+            for variant in product.product_variant_ids.filtered(lambda x: x.product_id_tn != False):
+                grouped.setdefault(product.id_tn, (product, []))[1].append({
+                    "id": int(variant.product_id_tn),
+                    "price": self._tn_get_variant_price(variant),
+                    "promotional_price": self._tn_get_variant_promotional_price(variant),
+                })
+        errors = 0
+        for id_tn, (product, data) in grouped.items():
+            url = "https://api.tiendanube.com/v1/%s/products/%s/variants" % (self.tiendanube_id, id_tn)
+            try:
+                response = self._tn_request_with_retry('PATCH', url, headers, data)
+                error = False if response.status_code == 200 else 'HTTP %s: %s' % (response.status_code, response.text[:2000])
+            except requests.exceptions.RequestException as e:
+                error = 'Fallo de red: %s' % e
+            if error:
+                errors += 1
+                _logger.error("TN precios: error en producto %s (id_tn %s): %s", product.id, id_tn, error)
+                self.env['tn.log'].sudo().create_log(
+                    name='Error de sincronización de precios TN',
+                    message='Error al actualizar precio/precio promocional del producto %s (id_tn %s)' % (
+                        product.display_name, id_tn),
+                    model='product.template',
+                    model_id=product.id,
+                    level='error',
+                    error_tn=error,
+                )
+        _logger.info("TN precios: %d productos TN procesados, %d con error", len(grouped), errors)
 
     def _update_product_price_tn_batch(self, products):
         """Actualiza precios usando PATCH batch (para > 5 variantes)"""
