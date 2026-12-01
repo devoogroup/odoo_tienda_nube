@@ -1,5 +1,12 @@
 # Changelog — Tienda Nube ⇆ Odoo Connector
 
+## [19.0.0.0.7] - 2026-12-01
+### Added
+- Manejo del webhook `order/updated` en el controller. Como TN lo dispara ante cualquier cambio de la orden,
+  solo se consulta la API cuando la venta lo pide vía el hook `_tn_wants_order_updated` (por defecto no).
+- Hooks `_tn_wants_order_updated` y `_tn_handle_order_updated` en `sale.order` para que los módulos
+  específicos reaccionen (p. ej. reapertura de una orden cancelada).
+
 ## [19.0.0.0.3] - 2026-02-11
 ### Changed
 - Cambio en el name del page TN en sale.order

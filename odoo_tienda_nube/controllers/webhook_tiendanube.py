@@ -307,6 +307,23 @@ class TiendaNubeWebHook(http.Controller):
                             _logger.info('[Webhook TN] order/cancelled id=%s — no existe en Odoo, sin acción', data['id'])
                         exitoso = True
 
+                    # order/updated: se dispara ante cualquier cambio en TN (dirección, notas, estado...).
+                    # Solo se consulta la API si algún módulo declara interés en esa orden.
+                    elif webhook.event == 'order/updated':
+                        order = request.env['sale.order'].sudo().search([
+                            ('id_tn', '=', data['id'])
+                        ], limit=1)
+                        if order and order._tn_wants_order_updated():
+                            _logger.info('[Webhook TN] order/updated id=%s — procesando orden %s', data['id'], order.name)
+                            order_json = self._fetch_order_json_tn(company_id, data['id'])
+                            if order_json and webhook_received_id:
+                                request.env['webhook.tn.received'].sudo().browse(webhook_received_id).write({
+                                    'json_tn': json.dumps(order_json, ensure_ascii=False),
+                                })
+                                request.env.cr.commit()
+                            order.sudo().with_company(company_id)._tn_handle_order_updated(order_json)
+                        exitoso = True
+
                 if exitoso:
                     return request.make_response(
                         json.dumps({"mensaje": "Operación exitosa"}),
