@@ -413,6 +413,19 @@ class SaleOrderTiendaNubeInherit(models.Model):
         """Hook: manejar webhook order/cancelled. Sobreescribir en módulos específicos."""
         pass
 
+    def _tn_wants_order_updated(self):
+        """Hook: indica si el webhook order/updated debe procesarse para esta orden.
+
+        order/updated se dispara ante cualquier cambio de la orden en TN, así que por defecto
+        se ignora sin consultar la API. Los módulos que lo necesiten devuelven True solo en
+        los casos que les interesan (p. ej. una orden cancelada que puede reabrirse).
+        """
+        return False
+
+    def _tn_handle_order_updated(self, order_json=None):
+        """Hook: manejar webhook order/updated. Sobreescribir en módulos específicos."""
+        pass
+
     def _confirm_from_tn_paid(self):
         """Procesa order/paid para una orden ya existente en borrador.
         Solo confirma según el modo configurado, sin re-procesar líneas ni datos."""
