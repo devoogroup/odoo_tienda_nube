@@ -301,11 +301,7 @@ class TiendaNubeResCompanyInherit(models.Model):
             for variant in product.product_variant_ids.filtered(lambda x: x.product_id_tn != False):
                 url = "https://api.tiendanube.com/v1/%s/products/%s/variants/%s" % (self.tiendanube_id, product.id_tn, variant.product_id_tn)
                 
-                price_tn = self.tn_pricelist_id._get_product_price(variant.product_tmpl_id, quantity=1)
-                if price_tn is None:
-                    price_tn = variant.list_price
-                if self.tn_type_tax == 'not_included':
-                    price_tn = variant.taxes_id.compute_all(price_tn)['total_included']
+                price_tn = self._tn_get_variant_price(variant)
                 stock_variant = variant.free_qty if self.tn_config_stock == 'stock' else variant.virtual_available
                 if stock_variant < 0:
                     stock_variant = 0
@@ -384,9 +380,29 @@ class TiendaNubeResCompanyInherit(models.Model):
             # Si tiene más de 5, usar ruta batch (PATCH) para evitar un limit requests
             self._update_product_price_tn_batch(products)
 
-    def _tn_get_variant_price(self, variant):
-        """Precio de venta a enviar a TN segun lista de precios e impuestos configurados"""
-        price_tn = self.tn_pricelist_id._get_product_price(variant.product_tmpl_id, quantity=1)
+    def _tn_get_variant_price(self, variant, with_promotional_price=None):
+        """Precio de venta a enviar a TN segun lista de precios e impuestos configurados.
+
+        Si a TN tambien se envia el precio promocional de la variante, el precio de venta es el
+        que TN muestra tachado, por lo que debe ir SIN el descuento de la lista: si la regla de la
+        lista que aplica al producto es un descuento porcentual, se envia el precio base de esa
+        regla. Asi la lista puede tener el descuento cargado para las ventas hechas en Odoo sin
+        que en TN el precio de venta quede igual al promocional (0% OFF)."""
+        if with_promotional_price is None:
+            with_promotional_price = self.update_product_tn_promotional_price
+        template = variant.product_tmpl_id
+        pricelist = self.tn_pricelist_id
+        price_tn, rule_id = pricelist._get_product_price_rule(template, quantity=1)
+        if with_promotional_price and variant.precio_promocional_tn > 0 and rule_id:
+            rule = self.env['product.pricelist.item'].browse(rule_id)
+            if rule.compute_price == 'percentage':
+                price_tn = rule._compute_price_before_discount(
+                    product=template,
+                    quantity=1,
+                    uom=template.uom_id,
+                    date=fields.Datetime.now(),
+                    currency=pricelist.currency_id,
+                )
         if price_tn is None:
             price_tn = variant.list_price
         if self.tn_type_tax == 'not_included':
@@ -686,11 +702,8 @@ class TiendaNubeResCompanyInherit(models.Model):
             values = []
             for value in variant.product_template_attribute_value_ids:
                 values.append(value.name)
-            price_tn = self.tn_pricelist_id._get_product_price(variant.product_tmpl_id, quantity=1)
-            if price_tn is None:
-                price_tn = variant.list_price
-            if self.tn_type_tax == 'not_included':
-                price_tn = variant.taxes_id.compute_all(price_tn)['total_included']
+            # Al crear el producto en TN siempre se envia el precio promocional
+            price_tn = self._tn_get_variant_price(variant, with_promotional_price=True)
             stock_variant = variant.free_qty if self.tn_config_stock == 'stock' else variant.virtual_available
             if stock_variant < 0:
                 stock_variant = 0
