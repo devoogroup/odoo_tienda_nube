@@ -253,6 +253,9 @@ class SaleOrderTiendaNubeInherit(models.Model):
                         'product_id': product.id,
                         'product_uom_qty': float(line['quantity']),
                         'price_unit': price_unit,
+                        # El precio de TN ya es el precio final cobrado: no se debe volver a
+                        # aplicar el descuento porcentual de la lista de precios de la orden
+                        'discount': 0.0,
                     })
                     products_added += 1
                 if missing_lines:
