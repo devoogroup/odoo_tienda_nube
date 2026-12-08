@@ -232,6 +232,11 @@ class SaleOrderTiendaNubeInherit(models.Model):
                     if _delivery_partner:
                         self.partner_shipping_id = _delivery_partner.id
 
+                # La orden usa la lista de precios de TN configurada en la compañía (y no la del
+                # cliente), para que un producto agregado a mano tome el precio de esa lista
+                if company.tn_pricelist_id and self.pricelist_id != company.tn_pricelist_id:
+                    self.pricelist_id = company.tn_pricelist_id
+
                 # Completamos lineas de la orden
                 self.tn_has_missing_products = False  # reset por si es un reprocesamiento
                 missing_lines = []

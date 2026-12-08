@@ -384,10 +384,10 @@ class TiendaNubeResCompanyInherit(models.Model):
         """Precio de venta a enviar a TN segun lista de precios e impuestos configurados.
 
         Si a TN tambien se envia el precio promocional de la variante, el precio de venta es el
-        que TN muestra tachado, por lo que debe ir SIN el descuento de la lista: si la regla de la
-        lista que aplica al producto es un descuento porcentual, se envia el precio base de esa
-        regla. Asi la lista puede tener el descuento cargado para las ventas hechas en Odoo sin
-        que en TN el precio de venta quede igual al promocional (0% OFF)."""
+        que TN muestra tachado, por lo que debe ir SIN la promocion de la lista: si la regla de la
+        lista que aplica al producto es un descuento porcentual o un precio fijo, se envia el
+        precio base de esa regla. Asi la lista puede tener la promocion cargada para las ventas
+        hechas en Odoo sin que en TN el precio de venta quede igual al promocional (0% OFF)."""
         if with_promotional_price is None:
             with_promotional_price = self.update_product_tn_promotional_price
         template = variant.product_tmpl_id
@@ -395,7 +395,7 @@ class TiendaNubeResCompanyInherit(models.Model):
         price_tn, rule_id = pricelist._get_product_price_rule(template, quantity=1)
         if with_promotional_price and variant.precio_promocional_tn > 0 and rule_id:
             rule = self.env['product.pricelist.item'].browse(rule_id)
-            if rule.compute_price == 'percentage':
+            if rule.compute_price in ('percentage', 'fixed'):
                 price_tn = rule._compute_price_before_discount(
                     product=template,
                     quantity=1,
