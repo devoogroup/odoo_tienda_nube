@@ -34,8 +34,35 @@ class TiendaNubeWebHook(http.Controller):
             _logger.warning('[Webhook TN] Error pre-cargando JSON orden %s: %s', order_id, e)
         return None
 
+    def _tn_skip_order_updated(self):
+        """True si el webhook es un order/updated que ninguna venta pide procesar.
+
+        TN manda order/updated ante cualquier cambio de la orden y casi siempre en el mismo
+        instante que el order/created, order/paid u order/cancelled de esa orden. Si se tomara
+        el lock global, el webhook que sí importa rebotaría con 429.
+        """
+        try:
+            data = json.loads(request.httprequest.get_data() or b'{}')
+        except ValueError:
+            return False
+        if not isinstance(data, dict) or data.get('event') != 'order/updated' or not data.get('id'):
+            return False
+        order = request.env['sale.order'].sudo().search([('id_tn', '=', data['id'])], limit=1)
+        if order and order._tn_wants_order_updated():
+            return False
+        _logger.info('[Webhook TN] order/updated id=%s ignorado sin tomar el lock: ninguna venta lo requiere', data['id'])
+        return True
+
     @http.route('/webhook_tn/<string:code_event>', auth='public', cors=CORS, csrf=False)
     def TiendaNubeWebHook(self, **kw):
+
+        # order/updated que no interesa: responder antes del lock para no bloquear a los demás.
+        if self._tn_skip_order_updated():
+            return request.make_response(
+                json.dumps({"mensaje": "Operación ignorada"}),
+                headers={'Content-Type': 'application/json'},
+                status=200
+            )
 
         # Verificación de locking
         lock_name = 'webhook_processing'

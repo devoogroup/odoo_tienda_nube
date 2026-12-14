@@ -6,6 +6,10 @@
   solo se consulta la API cuando la venta lo pide vía el hook `_tn_wants_order_updated` (por defecto no).
 - Hooks `_tn_wants_order_updated` y `_tn_handle_order_updated` en `sale.order` para que los módulos
   específicos reaccionen (p. ej. reapertura de una orden cancelada).
+### Fixed
+- Un `order/updated` que ninguna venta pide procesar se responde con 200 antes de tomar el lock global
+  `webhook_processing`. TN lo manda junto con el `order/created`, `order/paid` u `order/cancelled` de la
+  misma orden, y al tomar el lock hacía rebotar con 429 al webhook que sí importa.
 
 ## [19.0.0.0.3] - 2026-02-11
 ### Changed
